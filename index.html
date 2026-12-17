@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Tir de précision</title>
+<meta name="claude:search" content="Application mobile de tir de précision : photographier une cible (10 m plomb ou 25 m arme à feu), détecter automatiquement les impacts, calculer le score et le groupement, puis suivre la progression par arme, pas de tir et date. Interface sobre, historique et graphique de progression.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f5f1;--sf:#fff;--tx:#1d1d1b;--mu:#6b6a64;--ac:#b4361f;--bd:#d9d6cc}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161614;--sf:#222220;--tx:#efeee8;--mu:#a09e94;--ac:#ec7a62;--bd:#3a3935}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:14px}
+h1{font-size:20px;margin:4px 0 12px}
+nav{display:flex;gap:8px;margin-bottom:12px}
+button,select,input{font:inherit;color:var(--tx)}
+button{border:1px solid var(--bd);background:var(--sf);padding:10px 14px;border-radius:10px;cursor:pointer}
+button.on,button.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:12px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{font-size:13px;color:var(--mu);display:block}
+input,select{width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg)}
+canvas{width:100%;border-radius:8px;touch-action:manipulation;background:#000}
+.big{font-size:34px;font-weight:700}
+.mu{color:var(--mu);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:6px 4px;border-bottom:1px solid var(--bd);text-align:left}
+.hide{display:none}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#b4361f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tir">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+</head>
+<body>
+<main>
+<h1>🎯 Tir de précision</h1>
+<nav><button id="t1" class="on">Nouvelle séance</button><button id="t2">Progression</button></nav>
+
+<section id="v1">
+<div class="card g">
+<div><label>Date</label><input id="date" type="date"></div>
+<div><label>Pas de tir</label><select id="stand"><option>25 m – pistolet arme à feu</option><option>10 m – plomb (air comprimé)</option><option>10 m – arme à feu</option><option>50 m – arme à feu</option></select></div>
+<div style="grid-column:1/-1"><label>Référence de la cible</label><select id="ref"></select></div>
+<div><label>Arme</label><input id="arme" list="armes" placeholder="ex. Walther GSP"><datalist id="armes"></datalist></div>
+<div><label>Calibre</label><select id="calib"><option value="5.56">.22 LR</option><option value="9">9 mm</option><option value="9.07">.38 (revolver)</option><option value="4.5">4,5 mm (plomb)</option></select></div>
+<div style="grid-column:1/-1"><label>Munition (marque, type – facultatif)</label><input id="mun" list="muns" placeholder="ex. CCI Standard Velocity"><datalist id="muns"></datalist></div>
+</div>
+<div class="card">
+<label>Photo de la cible : prends-la maintenant ou choisis-la dans ta galerie (de face, bien cadrée, bien éclairée). La date est reprise de la photo : vérifie-la.</label>
+<input id="file" type="file" accept="image/*">
+<details style="margin-top:8px"><summary class="mu">Réglages de la cible (mm)</summary>
+<div class="g" style="margin-top:8px">
+<div><label>Ø zone noire</label><input id="pBlack" type="number" value="200"></div>
+<div><label>Ø du 10</label><input id="p10" type="number" value="50"></div>
+<div><label>Pas des anneaux (Ø)</label><input id="pStep" type="number" value="50"></div>
+<div><label>Calibre</label><input id="pCal" type="number" step="0.01" value="5.56"></div>
+</div></details>
+</div>
+<div class="card hide" id="res">
+<div style="overflow:auto;max-height:75vh;border-radius:8px"><canvas id="cv"></canvas></div>
+<button id="zm" style="margin-top:6px">Zoom ×1</button>
+<p class="mu" id="msg"></p>
+<div class="g"><div><div class="big" id="score">0</div><div class="mu" id="nb"></div></div><div class="mu" id="stats"></div></div>
+<p class="mu" id="list"></p>
+<div class="g" style="margin-bottom:8px"><button id="persp">Corriger la perspective</button><button id="recal">Recaler la cible à la main</button></div>
+<div class="g"><button id="redo">Relancer l’analyse</button><button id="save" class="pri">Enregistrer</button></div>
+</div>
+</section>
+
+<section id="v2" class="hide">
+<div class="card"><div class="g"><div><label>Filtrer par arme</label><select id="flt"></select></div><div><label>Filtrer par calibre</label><select id="fltc"></select></div><div style="grid-column:1/-1"><label>Période</label><select id="fltp"><option value="0">Toutes les séances</option><option value="30">30 derniers jours</option><option value="90">90 derniers jours</option><option value="y">Année en cours</option></select></div></div>
+<div id="kpi" class="g" style="margin:10px 0"></div><label>Score (% du maximum) par séance – pointillés : moyenne glissante sur 3 séances</label><svg id="chart" viewBox="0 0 320 150" width="100%"></svg><label style="margin-top:8px">Groupement (mm) par séance – plus bas = plus précis (pointillés : moyenne glissante)</label><svg id="chart2" viewBox="0 0 320 150" width="100%"></svg></div>
+<div class="card" id="cmp"></div>
+<div class="card"><label><b>Sauvegarde de l’historique</b></label><div class="g" style="margin-top:6px"><button id="exp">Exporter</button><input id="imp" type="file" accept=".json,.txt,application/json,text/plain"></div><textarea id="pst" rows="2" placeholder="…ou collez ici une sauvegarde" style="width:100%;margin-top:8px;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)"></textarea><button id="pimp" style="margin-top:6px">Importer le texte collé</button><p class="mu" id="bk"></p></div>
+<div class="card"><label><b>Cible de progression</b></label><svg id="tgt" viewBox="-100 -100 200 200" width="100%" style="max-width:420px;display:block;margin:6px auto"></svg><p class="mu" id="tgtn"></p></div>
+<div class="card"><label><b>Répartition des points</b></label><div id="dist" style="margin-top:6px"></div><label style="margin-top:8px">Part de 10 par séance</label><svg id="chart3" viewBox="0 0 320 150" width="100%"></svg></div>
+<div class="card"><label><b>Séances</b></label><table><thead><tr><th>Date</th><th>Arme</th><th>Pas de tir</th><th>Score</th><th>Grp.</th><th></th></tr></thead><tbody id="rows"></tbody></table><p class="mu" id="empty">Aucune séance enregistrée.</p></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const K='tir-seances';
+let S={shots:[],base:null,cx:0,cy:0,r:0,sc:1};
+let DB=[];
+try{DB=JSON.parse(localStorage.getItem(K)||'[]')}catch(e){DB=[]}
+const persist=()=>{try{localStorage.setItem(K,JSON.stringify(DB))}catch(e){}};
+$('date').value=new Date().toISOString().slice(0,10);
+const P=()=>({black:+$('pBlack').value,r10:+$('p10').value/2,step:+$('pStep').value/2,cal:+$('pCal').value});
+/* Références de cibles : [Ø zone noire, Ø du 10, pas des anneaux (Ø)] en mm. C50 : feuille 53×53 cm, 10 = Ø 50, 1 = Ø 500, visuel noir Ø 200 (zones 7 à 10), mouche Ø 25. */
+const REFS={'C50 (GEF n°50)':[200,50,50],'Pistolet 10 m air comprimé (plomb) – 17 × 17 cm':[59.5,11.5,16],'Carabine 10 m air comprimé (plomb) – blason ISSF':[30.5,.5,5],'Personnalisée':null};
+$('ref').innerHTML=Object.keys(REFS).map(k=>'<option>'+k+'</option>').join('');
+function applyRef(){const v=REFS[$('ref').value];if(v){$('pBlack').value=v[0];$('p10').value=v[1];$('pStep').value=v[2]}}
+function applyCal(){$('pCal').value=$('calib').value}
+function applyStand(){const air=$('stand').value.includes('plomb');if(air)$('calib').value='4.5';else if($('calib').value=='4.5')$('calib').value='5.56';applyCal();$('ref').selectedIndex=air?1:0;applyRef()}
+$('calib').onchange=()=>{applyCal();S.base&&analyse()};
+$('ref').onchange=()=>{applyRef();S.base&&analyse()};
+$('stand').onchange=()=>{applyStand();S.base&&analyse()};
+applyStand();
+
+function tab(n){$('v1').classList.toggle('hide',n!=1);$('v2').classList.toggle('hide',n!=2);$('t1').classList.toggle('on',n==1);$('t2').classList.toggle('on',n==2);if(n==2)hist()}
+$('t1').onclick=()=>tab(1);$('t2').onclick=()=>tab(2);
+
+$('file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  if(f.lastModified){const t=new Date(f.lastModified);$('date').value=new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
+  const im=new Image();
+  im.onload=()=>{
+    const k=Math.min(1,900/Math.max(im.width,im.height));
+    const b=document.createElement('canvas');b.width=Math.round(im.width*k);b.height=Math.round(im.height*k);
+    b.getContext('2d').drawImage(im,0,0,b.width,b.height);
+    S.base=S.orig=b;S.pc=null;$('res').classList.remove('hide');analyse();
+  };
+  im.src=URL.createObjectURL(f);
+};
+let Z=1;$('zm').onclick=()=>{Z=Z%3+1;$('cv').style.width=Z*100+'%';$('zm').textContent='Zoom ×'+Z};
+$('redo').onclick=()=>{if(S.base){S.cal=null;analyse()}};
+$('persp').onclick=()=>{if(!S.orig)return;S.base=S.orig;S.cal=null;S.pc=[];S.ok=false;$('msg').textContent='Touchez les 4 coins de la feuille, dans l’ordre : haut-gauche, haut-droit, bas-droit, bas-gauche.';draw()};
+$('recal').onclick=()=>{if(!S.base)return;S.pc=null;S.cal=[];$('msg').textContent='Touchez le centre de la cible, puis un point au bord de la zone noire.';draw()};
+
+function otsu(g){
+  const h=new Array(256).fill(0);for(const v of g)h[v]++;
+  const n=g.length;let sum=0;for(let i=0;i<256;i++)sum+=i*h[i];
+  let sb=0,wb=0,best=0,T=128;
+  for(let t=0;t<256;t++){wb+=h[t];if(!wb)continue;const wf=n-wb;if(!wf)break;sb+=t*h[t];
+    const d=sb/wb-(sum-sb)/wf,v=wb*wf*d*d;if(v>best){best=v;T=t}}
+  return T;
+}
+function comps(mask,w,h){
+  const lab=new Uint8Array(w*h),st=new Int32Array(w*h),out=[];
+  for(let i=0;i<w*h;i++){
+    if(!mask[i]||lab[i])continue;
+    let sp=0,a=0,sx=0,sy=0,x0=w,x1=0,y0=h,y1=0;st[sp++]=i;lab[i]=1;
+    while(sp){
+      const p=st[--sp],x=p%w,y=(p/w)|0;a++;sx+=x;sy+=y;
+      if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      if(x>0&&mask[p-1]&&!lab[p-1]){lab[p-1]=1;st[sp++]=p-1}
+      if(x<w-1&&mask[p+1]&&!lab[p+1]){lab[p+1]=1;st[sp++]=p+1}
+      if(y>0&&mask[p-w]&&!lab[p-w]){lab[p-w]=1;st[sp++]=p-w}
+      if(y<h-1&&mask[p+w]&&!lab[p+w]){lab[p+w]=1;st[sp++]=p+w}
+    }
+    out.push({a,x:sx/a,y:sy/a,x0,x1,y0,y1});
+  }
+  return out;
+}
+function homog(d,s){
+  const A=[],B=[];
+  for(let i=0;i<4;i++){const[x,y]=d[i],[u,v]=s[i];
+    A.push([x,y,1,0,0,0,-u*x,-u*y]);B.push(u);
+    A.push([0,0,0,x,y,1,-v*x,-v*y]);B.push(v)}
+  for(let i=0;i<8;i++){let p=i;for(let r=i+1;r<8;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;
+    [A[i],A[p]]=[A[p],A[i]];[B[i],B[p]]=[B[p],B[i]];
+    for(let r=0;r<8;r++){if(r==i)continue;const f=A[r][i]/A[i][i];for(let c=i;c<8;c++)A[r][c]-=f*A[i][c];B[r]-=f*B[i]}}
+  return B.map((b,i)=>b/A[i][i]);
+}
+function warp(pts){
+  const N=900,src=S.orig,sw=src.width,sh=src.height,sd=src.getContext('2d').getImageData(0,0,sw,sh).data;
+  const h=homog([[0,0],[N,0],[N,N],[0,N]],pts.map(p=>[p.x,p.y]));
+  const out=document.createElement('canvas');out.width=out.height=N;
+  const oc=out.getContext('2d'),od=oc.createImageData(N,N);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    const dn=h[6]*x+h[7]*y+1,ui=Math.round((h[0]*x+h[1]*y+h[2])/dn),vi=Math.round((h[3]*x+h[4]*y+h[5])/dn);
+    if(ui<0||vi<0||ui>=sw||vi>=sh)continue;
+    const i=4*(y*N+x),j=4*(vi*sw+ui);od.data[i]=sd[j];od.data[i+1]=sd[j+1];od.data[i+2]=sd[j+2];od.data[i+3]=255}
+  oc.putImageData(od,0,0);return out;
+}
+function findBull(g,w,h,T0){
+  for(const T of [T0,50,80,110]){
+    const m=new Uint8Array(w*h);for(let i=0;i<w*h;i++)m[i]=g[i]<T?1:0;
+    const C=comps(m,w,h),mn=Math.min(w,h);let best=null;
+    for(const c of C){
+      const bw=c.x1-c.x0+1,bh=c.y1-c.y0+1,as=bw/bh,fl=c.a/(bw*bh);
+      if(c.x0<2||c.y0<2||c.x1>w-3||c.y1>h-3||bw<mn*.06||as<.75||as>1.33||fl<.6||fl>.95)continue;
+      const cx=(c.x0+c.x1)/2,cy=(c.y0+c.y1)/2,r=(bw+bh)/4;let s=0,n=0;
+      for(let k=0;k<24;k++){const a=k*Math.PI/12,x=Math.round(cx+Math.cos(a)*r*1.35),y=Math.round(cy+Math.sin(a)*r*1.35);if(x>=0&&y>=0&&x<w&&y<h){s+=g[y*w+x];n++}}
+      if(n<18||s/n<T+25)continue;
+      if(!best||c.a>best.c.a)best={T,C,c};
+    }
+    if(best)return best;
+  }
+  return null;
+}
+function analyse(man){
+  const b=S.base,w=b.width,h=b.height,p=P();
+  const d=b.getContext('2d').getImageData(0,0,w,h).data;
+  const g=new Uint8Array(w*h);
+  for(let i=0;i<w*h;i++)g[i]=(d[4*i]*.3+d[4*i+1]*.59+d[4*i+2]*.11)|0;
+  if(!man)S.cal=null;
+  let T=otsu(g),C,bull=null;
+  if(man){S.cx=man.cx;S.cy=man.cy;S.r=man.r;C=comps(g.map(v=>v<T?1:0),w,h)}
+  else{
+    const f=findBull(g,w,h,T);
+    if(!f){S.shots=[];S.ok=false;S.cal=[];$('msg').textContent='Cible non détectée automatiquement : touchez le centre de la cible, puis un point au bord de la zone noire.';draw();return}
+    T=f.T;C=f.C;bull=f.c;S.cx=(bull.x0+bull.x1)/2;S.cy=(bull.y0+bull.y1)/2;S.r=((bull.x1-bull.x0)+(bull.y1-bull.y0))/4;
+  }
+  S.ok=true;
+  S.sc=2*S.r/p.black;
+  const ac=Math.PI*Math.pow(p.cal/2*S.sc,2),lo=ac*.3,hi=ac*4,maxR=10*p.step*S.sc;
+  const ok=c=>{const bw=c.x1-c.x0+1,bh=c.y1-c.y0+1;return c.a>=lo&&c.a<=hi&&bw/bh>.5&&bw/bh<2&&c.a/(bw*bh)>.5};
+  const sh=[];
+  for(const c of C){if(c===bull||!ok(c))continue;const r=Math.hypot(c.x-S.cx,c.y-S.cy);if(r>S.r*1.02&&r<maxR)sh.push({x:c.x,y:c.y})}
+  const light=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(g[i]>=T&&Math.hypot(x-S.cx,y-S.cy)<S.r*.96)light[i]=1}
+  for(const c of comps(light,w,h))if(ok(c))sh.push({x:c.x,y:c.y});
+  S.shots=sh;
+  $('msg').textContent=S.r<20?'Zone noire très petite : rapprochez-vous ou recadrez la cible.':'Touchez un impact pour le retirer, touchez la cible pour en ajouter un. Utilisez le zoom pour les impacts proches.';
+  draw();
+}
+const ptsOf=s=>{const p=P(),dx=(s.x-S.cx)/S.sc,dy=(s.y-S.cy)/S.sc,d=Math.hypot(dx,dy)-p.cal/2;
+  let v=d<=p.r10?10:10-Math.ceil((d-p.r10)/p.step);return {mm:{x:dx,y:dy},v:Math.max(0,v)}};
+function draw(){
+  const b=S.base,cv=$('cv');cv.width=b.width;cv.height=b.height;
+  const c=cv.getContext('2d');c.drawImage(b,0,0);
+  c.strokeStyle='#0f0';c.lineWidth=3;[...(S.cal||[]).slice(0,1),...(S.pc||[])].forEach(q=>{c.beginPath();c.arc(q.x,q.y,10,0,7);c.stroke()});
+  if(!S.ok){$('score').textContent='–';$('nb').textContent='';$('stats').textContent='';$('list').textContent='';return}
+  const p=P();
+  c.lineWidth=1.5;c.strokeStyle='rgba(0,180,255,.8)';
+  for(let i=0;i<10;i++){c.beginPath();c.arc(S.cx,S.cy,(p.r10+i*p.step)*S.sc,0,7);c.stroke()}
+  const rr=Math.max(4,p.cal*S.sc*.55);
+  c.font='bold '+Math.max(10,Math.round(rr))+'px sans-serif';c.textAlign='center';
+  S.shots.forEach((s,i)=>{c.strokeStyle='#ff2d2d';c.lineWidth=1.5;c.beginPath();c.arc(s.x,s.y,rr,0,7);c.stroke();
+    c.fillStyle='#ffd400';c.fillText(i+1,s.x,s.y-rr-4)});
+  stats();
+}
+function stats(){
+  const r=S.shots.map(ptsOf),tot=r.reduce((a,o)=>a+o.v,0);
+  $('score').textContent=tot;$('nb').textContent=r.length+' impact'+(r.length>1?'s':'')+' · max '+r.length*10;
+  $('list').textContent=r.map(o=>o.v).join(' · ');
+  let es=0;for(const a of r)for(const b of r)es=Math.max(es,Math.hypot(a.mm.x-b.mm.x,a.mm.y-b.mm.y));
+  const mx=r.length?r.reduce((a,o)=>a+o.mm.x,0)/r.length:0,my=r.length?r.reduce((a,o)=>a+o.mm.y,0)/r.length:0;
+  S.es=es;
+  $('stats').innerHTML='Groupement : '+es.toFixed(0)+' mm<br>Centre : '+(mx>=0?'→':'←')+Math.abs(mx).toFixed(0)+' mm, '+(my>=0?'↓':'↑')+Math.abs(my).toFixed(0)+' mm';
+}
+$('cv').onclick=e=>{
+  const cv=$('cv'),R=cv.getBoundingClientRect(),k=cv.width/R.width;
+  const x=(e.clientX-R.left)*k,y=(e.clientY-R.top)*k,lim=Math.max(6,P().cal*S.sc*.7);
+  if(S.pc){S.pc.push({x,y});if(S.pc.length==4){const q=S.pc;S.pc=null;S.base=warp(q);analyse()}else draw();return}
+  if(S.cal){S.cal.push({x,y});if(S.cal.length==2){const[a,q]=S.cal;S.cal=null;analyse({cx:a.x,cy:a.y,r:Math.hypot(q.x-a.x,q.y-a.y)})}else draw();return}
+  let i=-1,dm=lim;S.shots.forEach((s,j)=>{const d=Math.hypot(s.x-x,s.y-y);if(d<dm){dm=d;i=j}});
+  if(i>=0)S.shots.splice(i,1);else S.shots.push({x,y});
+  draw();
+};
+$('save').onclick=()=>{
+  const r=S.shots.map(ptsOf);
+  DB.push({id:Date.now(),date:$('date').value,arme:$('arme').value.trim()||'Sans nom',stand:$('stand').value,ref:$('ref').value,cal:$('calib').selectedOptions[0].text,score:r.reduce((a,o)=>a+o.v,0),n:r.length,es:Math.round(S.es||0),mun:$('mun').value.trim(),pts:r.map(o=>[+o.mm.x.toFixed(1),+o.mm.y.toFixed(1)]),vals:r.map(o=>o.v),rd:[+$('pBlack').value,+$('p10').value,+$('pStep').value,+$('pCal').value],dist:+(($('stand').value.match(/\d+/)||[25])[0])});
+  persist();$('file').value='';$('res').classList.add('hide');tab(2);
+};
+function hist(){
+  const armes=[...new Set(DB.map(s=>s.arme))];
+  const cur=$('flt').value||'Toutes';
+  $('flt').innerHTML=['Toutes',...armes].map(a=>'<option'+(a==cur?' selected':'')+'>'+a.replace(/</g,'&lt;')+'</option>').join('');
+  const cals=[...new Set(DB.map(s=>s.cal||'Non précisé'))],curc=$('fltc').value||'Tous';
+  $('fltc').innerHTML=['Tous',...cals].map(a=>'<option'+(a==curc?' selected':'')+'>'+esc(a)+'</option>').join('');
+  $('armes').innerHTML=armes.map(a=>'<option value="'+a.replace(/"/g,'&quot;')+'">').join('');
+  const f=$('flt').value,fc=$('fltc').value,fp=$('fltp').value,cut=fp=='y'?new Date().getFullYear()+'-01-01':fp!='0'?new Date(Date.now()-fp*864e5).toISOString().slice(0,10):'',L=DB.filter(s=>(f=='Toutes'||s.arme==f)&&(fc=='Tous'||(s.cal||'Non précisé')==fc)&&s.date>=cut).sort((a,b)=>a.date<b.date?-1:1);
+  $('empty').classList.toggle('hide',L.length>0);
+  $('rows').innerHTML=L.slice().reverse().map(s=>'<tr><td>'+s.date.slice(5).split('-').reverse().join('/')+'</td><td>'+esc(s.arme)+(s.cal||s.mun?'<br><span class="mu">'+esc([s.cal,s.mun].filter(Boolean).join(' · '))+'</span>':'')+'</td><td>'+esc(s.stand)+'</td><td><b>'+s.score+'</b>/'+s.n*10+'</td><td>'+s.es+' mm</td><td><button data-d="'+s.id+'">✕</button></td></tr>').join('');
+  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{DB=DB.filter(s=>s.id!=b.dataset.d);persist();hist()});
+  renderAll(L);
+}
+const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+const pcs=s=>s.n?s.score/s.n:0;
+const sd=a=>{if(a.length<2)return 0;const m=avg(a);return Math.sqrt(avg(a.map(x=>(x-m)**2)))};
+function line(id,v,lo,hi,col,fmt){
+  const sv=$(id);if(!v.length){sv.innerHTML='';return}
+  const X=i=>34+(v.length>1?i*(276/(v.length-1)):138),Y=x=>130-(x-lo)/(hi-lo||1)*110,ma=v.map((_,i)=>avg(v.slice(Math.max(0,i-2),i+1)));
+  sv.innerHTML='<line x1="34" y1="130" x2="310" y2="130" stroke="currentColor" opacity=".3"/><text x="2" y="24" font-size="10" fill="currentColor">'+fmt(hi)+'</text><text x="2" y="133" font-size="10" fill="currentColor">'+fmt(lo)+'</text><polyline fill="none" stroke="'+col+'" stroke-width="2" points="'+v.map((x,i)=>X(i)+','+Y(x)).join(' ')+'"/>'+(v.length>2?'<polyline fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 4" opacity=".7" points="'+ma.map((x,i)=>X(i)+','+Y(x)).join(' ')+'"/>':'')+v.map((x,i)=>'<circle cx="'+X(i)+'" cy="'+Y(x)+'" r="3.5" fill="'+col+'"/>').join('');
+}
+function renderAll(L){
+  const k=$('kpi');cmp();queueMicrotask(()=>perf(L));
+  if(!L.length){k.innerHTML='';line('chart',[],0,1,'',String);line('chart2',[],0,1,'',String);return}
+  const p=L.map(pcs),es=L.filter(s=>s.n>1).map(s=>s.es),kk=Math.min(5,Math.floor(L.length/2));
+  let tr='–';
+  if(kk>=1){const d=avg(p.slice(-kk))-avg(p.slice(-2*kk,-kk));tr=(d>=0?'+':'')+d.toFixed(2)+' pt/coup'}
+  const best=L.reduce((a,s)=>s.score>a.score?s:a,L[0]);
+  const cell=(t,v)=>'<div><div class="mu">'+t+'</div><b style="font-size:20px">'+v+'</b></div>';
+  k.innerHTML=cell('Séances',L.length)+cell('Coups tirés',L.reduce((a,s)=>a+s.n,0))+cell('Moyenne / coup',avg(p).toFixed(2)+' / 10')+cell('Score moyen / séance',avg(L.map(s=>s.score)).toFixed(1))+cell('Meilleur score',best.score+' / '+best.n*10)+cell('Tendance',tr)+cell('Groupement moyen',es.length?avg(es).toFixed(0)+' mm':'–')+cell('Meilleur groupement',es.length?Math.min(...es)+' mm':'–')+cell('Régularité du score',L.length>1?'± '+sd(p).toFixed(2)+' pt/coup':'–')+cell('Régularité du groupement',es.length>1?'± '+sd(es).toFixed(0)+' mm':'–');
+  const pct=L.map(s=>s.n?s.score/(s.n*10)*100:0);line('chart',pct,Math.min(...pct,90)-2,100,'var(--ac)',x=>Math.round(x)+'%');
+  line('chart2',L.map(s=>s.es||0),0,Math.max(...L.map(s=>s.es||0),10),'#3b82f6',x=>Math.round(x)+'');
+}
+function perf(L){
+  const q=t=>esc(t).replace(/"/g,'&quot;'),dl=$('muns');
+  if(dl)dl.innerHTML=[...new Set(DB.map(s=>s.mun).filter(Boolean))].map(m=>'<option value="'+q(m)+'">').join('');
+  const W=L.filter(s=>s.pts&&s.pts.length),T=$('tgt'),N=$('tgtn'),D=$('dist');
+  const cl=(t,v)=>'<div><div class="mu">'+t+'</div><b style="font-size:20px">'+v+'</b></div>';
+  const sm=s=>{const mx=avg(s.pts.map(p=>p[0])),my=avg(s.pts.map(p=>p[1])),mr=avg(s.pts.map(p=>Math.hypot(p[0]-mx,p[1]-my)));return{mr,off:Math.hypot(mx,my),moa:mr/(.29089*(s.dist||25))}};
+  if(!W.length){T.innerHTML='';N.textContent='Disponible pour les séances enregistrées à partir de maintenant.'}
+  else{
+    const m=W.map(sm);
+    $('kpi').insertAdjacentHTML('beforeend',cl('Rayon moyen',avg(m.map(o=>o.mr)).toFixed(1)+' mm · '+avg(m.map(o=>o.moa)).toFixed(1)+' MOA')+cl('Décalage du centre',avg(m.map(o=>o.off)).toFixed(1)+' mm'));
+    const last=W[W.length-1],A=W.filter(s=>s.rd+''==last.rd+''),sk=W.length-A.length,[bk,d10,st,cal]=last.rd,R=d10/2,S2=st/2;
+    const P=A.flatMap((s,i)=>s.pts.map(p=>({x:p[0],y:p[1],r:i>=A.length-5})));
+    const mx=avg(P.map(p=>p.x)),my=avg(P.map(p=>p.y)),mr=avg(P.map(p=>Math.hypot(p.x-mx,p.y-my)));
+    const md=Math.max(...P.map(p=>Math.hypot(p.x,p.y))),V=Math.min(R+9*S2,Math.max(bk/2*1.25,(md+cal)*1.15)),f=V*.004;
+    let h='<rect x="'+-V+'" y="'+-V+'" width="'+2*V+'" height="'+2*V+'" fill="#f1efe6"/><circle r="'+bk/2+'" fill="#1d1d1b"/>';
+    for(let i=0;i<10;i++){const r=R+i*S2;if(r>V*1.01)break;
+      h+='<circle r="'+r+'" fill="none" stroke="'+(r<=bk/2?'#8a8a84':'#6f6e68')+'" stroke-width="'+f+'"/>';
+      if(i>0)h+='<text x="0" y="'+(r-S2*.3)+'" font-size="'+Math.min(S2*.55,V*.05)+'" text-anchor="middle" fill="#9a9a94">'+(10-i)+'</text>'}
+    P.forEach(p=>{h+='<circle cx="'+p.x+'" cy="'+p.y+'" r="'+Math.max(cal/2*.9,V*.012)+'" fill="'+(p.r?'#e5533b':'#2f7de1')+'" fill-opacity="'+(p.r?.85:.5)+'" stroke="#fff" stroke-width="'+f*.6+'"/>'});
+    h+='<circle cx="'+mx+'" cy="'+my+'" r="'+mr+'" fill="none" stroke="#f2b400" stroke-width="'+f*2+'" stroke-dasharray="'+V*.03+' '+V*.02+'"/><path d="M'+(mx-V*.04)+' '+my+'h'+V*.08+'M'+mx+' '+(my-V*.04)+'v'+V*.08+'" stroke="#f2b400" stroke-width="'+f*3+'"/>';
+    T.setAttribute('viewBox',[-V,-V,2*V,2*V].join(' '));T.innerHTML=h;
+    N.innerHTML=A.length+' séance(s), '+P.length+' impacts. Centre moyen : '+Math.abs(mx).toFixed(1)+' mm à '+(mx>=0?'droite':'gauche')+', '+Math.abs(my).toFixed(1)+' mm '+(my>=0?'en bas':'en haut')+'. Rayon moyen : '+mr.toFixed(1)+' mm ('+(mr/(.29089*(last.dist||25))).toFixed(1)+' MOA).<br>Bleu : séances plus anciennes · rouge : 5 dernières · croix et cercle jaunes : centre et rayon moyens.'+(sk?'<br>'+sk+' séance(s) sur une autre cible non affichée(s) : filtrez par arme ou calibre.':'');
+  }
+  const V2=L.filter(s=>s.vals&&s.vals.length);
+  if(!V2.length){D.innerHTML='<p class="mu">Disponible pour les séances enregistrées à partir de maintenant.</p>';$('chart3').innerHTML='';return}
+  const c=Array(11).fill(0);V2.forEach(s=>s.vals.forEach(v=>c[v]++));
+  const tot=c.reduce((a,b)=>a+b,0),mxc=Math.max(...c);let h2='';
+  for(let v=10;v>=0;v--){if(v==0&&!c[0])continue;
+    h2+='<div style="display:flex;align-items:center;gap:6px;margin:3px 0"><span style="width:60px;text-align:right">'+(v?v:'Hors cible')+'</span><div style="flex:1;background:var(--bg);border-radius:4px"><div style="width:'+c[v]/mxc*100+'%;background:var(--ac);height:14px;border-radius:4px"></div></div><span class="mu" style="width:80px">'+c[v]+' · '+(c[v]/tot*100).toFixed(0)+' %</span></div>'}
+  const kk=Math.min(5,Math.floor(V2.length/2)),p10=a=>{const t=a.reduce((x,s)=>x+s.vals.length,0);return t?a.reduce((x,s)=>x+s.vals.filter(v=>v==10).length,0)/t*100:0};
+  if(kk>=1)h2+='<p class="mu">Part de 10 : '+p10(V2.slice(-kk)).toFixed(0)+' % sur les '+kk+' dernières séances, contre '+p10(V2.slice(-2*kk,-kk)).toFixed(0)+' % sur les '+kk+' précédentes.</p>';
+  D.innerHTML=h2;
+  $('kpi').insertAdjacentHTML('beforeend',cl('Part de 10',(c[10]/tot*100).toFixed(0)+' %')+cl('9 et plus',((c[10]+c[9])/tot*100).toFixed(0)+' %'));
+  const pv=V2.map(s=>s.vals.filter(v=>v==10).length/s.vals.length*100);
+  line('chart3',pv,0,Math.max(...pv,10),'#2f9e44',x=>Math.round(x)+'%');
+}
+function cmp(){
+  const box=$('cmp');if(!DB.length){box.innerHTML='';return}
+  const tbl=(t,key)=>{const m={};DB.forEach(s=>{const q=key(s);(m[q]=m[q]||[]).push(s)});
+    return '<label style="margin-top:8px"><b>'+t+'</b></label><table><thead><tr><th></th><th>Séances</th><th>Moy./coup</th><th>Grp. moyen</th></tr></thead><tbody>'+Object.keys(m).map(q=>{const a=m[q],g=a.filter(s=>s.n>1).map(s=>s.es),n=a.reduce((x,s)=>x+s.n,0),sc=a.reduce((x,s)=>x+s.score,0);return '<tr><td>'+esc(q)+'</td><td>'+a.length+'</td><td><b>'+(n?(sc/n).toFixed(2):'–')+'</b></td><td>'+(g.length?avg(g).toFixed(0)+' mm':'–')+'</td></tr>'}).join('')+'</tbody></table>'};
+  box.innerHTML='<label>Comparaison (toutes les séances)</label>'+tbl('Par arme',s=>s.arme)+tbl('Par calibre',s=>s.cal||'Non précisé')+tbl('Par pas de tir',s=>s.stand)+tbl('Par munition',s=>s.mun||'Non précisée');
+}
+$('flt').onchange=hist;$('fltc').onchange=hist;$('fltp').onchange=hist;
+function doImp(t){
+  try{const o=JSON.parse(t),L=Array.isArray(o)?o:o.seances,ids=new Set(DB.map(s=>s.id));let n=0;
+    for(const s of L)if(s&&s.id&&!ids.has(s.id)&&typeof s.score=='number'){DB.push({id:s.id,date:String(s.date||''),arme:String(s.arme||''),stand:String(s.stand||''),ref:String(s.ref||''),cal:String(s.cal||''),score:s.score,n:+s.n||0,es:+s.es||0});n++}
+    persist();hist();$('bk').textContent=n+' séance(s) importée(s).'}
+  catch(x){$('bk').textContent='Sauvegarde illisible.'}
+}
+$('imp').onchange=async e=>{const f=e.target.files[0];if(f)doImp(await f.text());e.target.value=''};
+$('pimp').onclick=()=>doImp($('pst').value);
+$('exp').onclick=async()=>{
+  const t=JSON.stringify({app:'tir',v:1,seances:DB});
+  try{const sh=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Share;
+    if(sh){await sh.share({title:'Sauvegarde tir',text:t,dialogTitle:'Enregistrer la sauvegarde'});$('bk').textContent='Sauvegarde envoyée.'}
+    else if(navigator.share){await navigator.share({title:'Sauvegarde tir',text:t});$('bk').textContent='Sauvegarde envoyée.'}else{await navigator.clipboard.writeText(t);$('bk').textContent='Sauvegarde copiée : collez-la dans une note ou un message.'}
+  }catch(e){$('bk').textContent='Export impossible ici.'}
+};
+hist();
+</script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
+</body>
+</html>
