@@ -1,6 +1,6 @@
 {
-  "name": "Tir de précision",
-  "short_name": "Tir",
+  "name": "Point Zero",
+  "short_name": "Point Zero",
   "description": "Score et suivi de progression au tir de précision",
   "lang": "fr",
   "start_url": "./",

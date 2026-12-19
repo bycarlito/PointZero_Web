@@ -1,4 +1,4 @@
-# Tir de précision – version web installable (iPhone et Android)
+# Point Zero – version web installable (iPhone et Android)
 
 ## Mettre l'appli en ligne (gratuit, ~10 minutes)
 1. Crée un compte gratuit sur github.com, puis un nouveau dépôt **public** (bouton « New »).
